@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PageFlip } from 'page-flip';
-import { Sticker } from './art';
+import { ALL_STICKERS, Sticker } from './art';
+import { makeSticker, type Shape } from './cutout';
 import { MONTHS } from './content';
 import { CAPS, photo as builtIn } from './photos';
 import { Board, BOARD_STICKERS, Content, LAST, Page, PH, PW, SLOTS, Still, Wallpaper, useT } from './pages';
 import { actions } from './actions';
-import { change, loadPhotos, reset, saved, savePhoto, setText, shrink, toast, ui, undo, useSaved, useUi } from './store';
+import { addSticker, change, editSticker, loadPhotos, reset, saved, savePhoto, setText, shrink, toast, ui, undo, useSaved, useUi } from './store';
 import { piano, rustle, wake } from './audio';
 import { download, toPng } from './save';
 import { UI } from './content';
@@ -54,7 +55,7 @@ function tune(pf: any) {
 
 export default function App() {
   const t = useT(), lang = useSaved(s => s.lang);
-  const page = useUi(s => s.page), film = useUi(s => s.film), vertical = useUi(s => s.vertical), arrange = useUi(s => s.arrange), menu = useUi(s => s.menu), note = useUi(s => s.toast), photo = useUi(s => s.photo), settled = useUi(s => s.settled);
+  const page = useUi(s => s.page), film = useUi(s => s.film), vertical = useUi(s => s.vertical), arrange = useUi(s => s.arrange), menu = useUi(s => s.menu), note = useUi(s => s.toast), photo = useUi(s => s.photo), picker = useUi(s => s.picker), settled = useUi(s => s.settled);
   const root = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), pf = useRef<any>(null), ctl = useRef<ReturnType<typeof tune>>(null as any);
   const [vp, setVp] = useState({ w: innerWidth, h: innerHeight }); const [cam, setCam] = useState<'fit' | 'left' | 'right'>('fit'); const [count, setCount] = useState(0); const [tools, setTools] = useState(false);
   const busy = useRef(0), clock = useRef(0), down = useRef({ x: 0, y: 0 });
@@ -72,7 +73,7 @@ export default function App() {
   useLayoutEffect(() => {
     const p = new (PageFlip as any)(host.current!, { width: pw, height: ph, size: 'fixed', showCover: true, usePortrait: true, autoSize: false, maxShadowOpacity: .28, mobileScrollSupport: true, disableFlipByClick: true, flippingTime: 1000, swipeDistance: 28, startZIndex: 10 });
     p.loadFromHTML(host.current!.parentElement!.querySelectorAll('.leaf')); pf.current = p; ctl.current = tune(p); host.current!.style.minWidth = host.current!.style.minHeight = '0';
-    p.on('flip', (e: any) => ui.set({ page: e.data }));
+    p.on('flip', (e: any) => ui.set(e.data === ui.get().page ? {} : { page: e.data, pick: null }));
     // Let taps on buttons and typing win over page turning
     const el = p.getUI().getDistElement() as HTMLElement; let onTap = false;
     const cap = (e: Event) => { const c = (e as TouchEvent).changedTouches?.[0] ?? (e as MouseEvent); down.current = { x: c.clientX, y: c.clientY }; const g = e.target as HTMLElement; onTap = !!g.closest('button,[data-tap]'); if (g.closest('[data-hold]') || ui.get().film !== 'off') e.stopPropagation(); };
@@ -117,7 +118,7 @@ export default function App() {
   // ---- the 40-second film ----
   const run = useRef(0);
   const startFilm = async () => {
-    const id = ++run.current; busy.current++; ui.set({ film: 'count', menu: false, photo: null, arrange: false, seen: {}, letter: false }); setTools(false); setCam('right'); clock.current = 0; wake();
+    const id = ++run.current; busy.current++; ui.set({ film: 'count', menu: false, photo: null, arrange: false, pick: null, picker: null, seen: {}, letter: false }); setTools(false); setCam('right'); clock.current = 0; wake();
     pf.current.getRender().finishAnimation(); await wait(30); pf.current.turnToPage(0);
     for (const n of [3, 2, 1]) { setCount(n); await wait(1000); if (id !== run.current) return; }
     setCount(0); ui.set({ film: 'play', seen: {} });
@@ -142,9 +143,9 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       const f = ui.get().film; if (/INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return;
       if (f !== 'off') { if (e.key === 'Escape') exitFilm(); if (e.key === ' ') { e.preventDefault(); pause(); } return; }
-      if (e.key === 'Escape') { ui.set({ menu: false, photo: null, arrange: false }); return; }
+      if (e.key === 'Escape') { if (ui.get().picker) ui.set({ picker: null }); else ui.set({ menu: false, photo: null, arrange: false, pick: null }); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-      if (ui.get().photo) return;
+      if (ui.get().photo || ui.get().picker) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); step(1); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); step(-1); }
       if (e.key === 'Home') go(0); if (e.key === 'End') go(LAST);
     }; addEventListener('keydown', k); return () => removeEventListener('keydown', k);
@@ -157,7 +158,7 @@ export default function App() {
   const frac = page / LAST, stack = Math.max(5, 13 * Math.max(s, .6)); const month = page >= 5 && page <= 28 ? Math.floor((page - 5) / 2) : -1;
   const lw = two ? stack * frac : 0, rw = stack * (1 - frac);
   const showL = two && !(closed || opening), showR = !(two && back);
-  return <div ref={root} className={'app' + (filming ? ' filming' : '') + (tall ? ' tall' : '') + (portrait ? ' single' : '') + (page > 0 && !back ? ' opened' : '') + (arrange ? ' arranging' : '')} onClick={() => { if (film === 'play') { setTools(true); setTimeout(() => ui.get().film === 'play' && setTools(false), 2600); } }}>
+  return <div ref={root} className={'app' + (filming ? ' filming' : '') + (tall ? ' tall' : '') + (portrait ? ' single' : '') + (page > 0 && !back ? ' opened' : '') + (arrange ? ' arranging' : '')} onClick={e => { if (arrange && !(e.target as HTMLElement).closest('.stick,.arr,.veil')) ui.set({ pick: null }); if (film === 'play') { setTools(true); setTimeout(() => ui.get().film === 'play' && setTools(false), 2600); } }}>
     <div className="frame" style={{ width: fw, height: fh, ['--s' as any]: s }}>
       <div className="desk" aria-hidden="true"><i className="light" /><span className="d-tulips"><Sticker name="peony" /></span><span className="d-bow"><Sticker name="bow" /></span><span className="d-cup"><CupTop /></span></div>
       <div className="book" style={{ width: two ? pw * 2 : pw, height: ph, marginTop: portrait && small ? 26 : 0, transform: `translateX(${x}px) scale(${zoom})`, transitionDuration: opening || closed || back ? '1.5s' : filming ? '.8s' : '.9s' }}>
@@ -170,9 +171,9 @@ export default function App() {
         {!filming && !back && page > 0 && <><button type="button" className="ribbon" aria-label={t.menu} aria-expanded={menu} onClick={() => ui.set({ menu: !menu })}><span>{t.mark}</span></button>
           {page > 1 && <button type="button" className="turn prev" aria-label={t.prev} onClick={() => step(-1)} />}<button type="button" className="turn next" aria-label={t.next} onClick={() => step(1)} /></>}
         {closed && <div className="ribbon tail" aria-hidden="true" />}
-        {arrange && <div className="arr" role="status"><span>{t.dragHint}</span><button type="button" onClick={() => ui.set({ arrange: false })}>{t.arrangeOn}</button></div>}
         {menu && <Menu go={go} />}
       </div>
+      {arrange && !filming && <StickerBar />}{picker && <Picker page={page} two={two} />}
       {photo && <Polaroid key={photo} />}
       {count > 0 && <div className="count" key={count}>{count}</div>}
       {filming && tools && !count && <div className="reel" onClick={e => e.stopPropagation()}>{film !== 'end' && <button type="button" onClick={pause}>{film === 'pause' ? t.resume : t.pause}</button>}<button type="button" onClick={startFilm}>{t.replay}</button><button type="button" onClick={() => ui.set({ vertical: !vertical })}>{vertical ? t.wide : t.frame}</button><button type="button" onClick={full}>{t.full}</button><button type="button" onClick={exitFilm}>{t.exit}</button></div>}
@@ -185,13 +186,47 @@ export default function App() {
 const Spread = ({ n }: { n: number }) => <div className="pair"><Page n={n} /><Page n={n + 1} /></div>;
 const CupTop = () => <svg viewBox="0 0 200 200"><ellipse cx="108" cy="112" rx="88" ry="86" fill="#7f5538" opacity=".14" /><circle cx="98" cy="98" r="86" fill="#fff" /><circle cx="98" cy="98" r="80" fill="#fbeae6" /><circle cx="98" cy="98" r="62" fill="#ecd2cb" /><path d="M146 116C176 108 198 128 186 148C176 162 154 152 140 134Z" fill="none" stroke="#f3c8cf" strokeWidth="13" /><circle cx="98" cy="98" r="55" fill="#f3c8cf" /><circle cx="98" cy="98" r="47" fill="#7c4e36" /><circle cx="98" cy="98" r="41" fill="#a9724d" /><path d="M98 126C72 108 70 88 82 82C92 78 97 86 98 92C99 86 104 78 114 82C126 88 124 108 98 126Z" fill="#f6e3cb" /><path d="M98 116C84 105 82 95 88 91C94 89 97 95 98 99C99 95 102 89 108 91C114 95 112 105 98 116Z" fill="#c99569" /><path d="M58 80C62 68 72 60 82 57" stroke="#fff" strokeWidth="4" fill="none" strokeLinecap="round" opacity=".7" /></svg>;
 
+const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+/** The strip under the book while stickers are being edited. */
+function StickerBar() {
+  const t = useT(), id = useUi(s => s.pick), e = useSaved(s => id ? s.stk[id] : undefined), n = useUi(s => s.undo);
+  const size = (k: number) => { const s0 = e?.s ?? 1, s = Math.max(.45, Math.min(2.6, s0 * k)), el = document.querySelector<HTMLElement>(`.stick[data-id="${id}"]`); if (!id || !el) return; const w = el.offsetWidth, g = (w * s / s0 - w) / 2; change({ stk: { ...saved.get().stk, [id]: { ...e, s } }, pos: { ...saved.get().pos, [id]: { x: Math.round(el.offsetLeft - g), y: Math.round(el.offsetTop - g) } } }); };
+  const turn = (d: number) => id && editSticker(id, { r: (e?.r ?? 0) + d });
+  return <div className="arr">
+    {id ? <><button type="button" className="main" onClick={() => ui.set({ picker: 'swap' })}>{t.swapS}</button>
+      <button type="button" className="ic" aria-label={t.smaller} title={t.smaller} onClick={() => size(1 / 1.18)}>{icon('M5 12H19')}</button><button type="button" className="ic" aria-label={t.bigger} title={t.bigger} onClick={() => size(1.18)}>{icon('M5 12H19M12 5V19')}</button>
+      <button type="button" className="ic" aria-label={t.turnL} title={t.turnL} onClick={() => turn(-12)}>{icon('M5 4V10H11M5.500 10A8 8 0 1 1 5 15')}</button><button type="button" className="ic" aria-label={t.turnR} title={t.turnR} onClick={() => turn(12)}>{icon('M19 4V10H13M18.500 10A8 8 0 1 0 19 15')}</button>
+      <button type="button" className="ic" aria-label={t.del} title={t.del} onClick={() => { editSticker(id, { del: true }); ui.set({ pick: null }); }}>{icon('M4 7H20M9 7V4H15V7M6.500 7L7.500 20H16.500L17.500 7M10 11V16M14 11V16')}</button></>
+      : <><span role="status">{t.dragHint}</span><button type="button" className="main" onClick={() => ui.set({ picker: 'add' })}>{t.addS}</button></>}
+    {n > 0 && <button type="button" className="ic" aria-label={t.undo} title={t.undo} onClick={undo}>{icon('M9 5L4 10L9 15M4 10H14A5 5 0 0 1 14 20H10')}</button>}
+    <button type="button" className="ok" onClick={() => ui.set({ arrange: false, pick: null })}>{t.arrangeOn}</button></div>;
+}
+
+function Picker({ page, two }: { page: number; two: boolean }) {
+  const t = useT(), mode = useUi(s => s.picker), photos = useUi(s => s.photos); const [right, setRight] = useState(false), [cuts, setCuts] = useState<Partial<Record<Shape, string | null>> | null>(null); const ref = useRef<HTMLDivElement>(null);
+  const mine = Object.keys(photos).filter(k => k.startsWith('stk.')).reverse(), close = () => ui.set({ picker: null });
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  const use = (n: string) => { const id = ui.get().pick; close(); if (mode === 'swap' && id) editSticker(id, { n }); else addSticker(two && right ? page + 1 : page, n); };
+  const load = async (f?: File) => { if (!f) return; try { const out: Partial<Record<Shape, string | null>> = {}; for (const s of ['auto', 'circle', 'heart', 'plain'] as Shape[]) out[s] = await makeSticker(f, s); setCuts(out); ref.current?.scrollTo(0, 0); } catch { toast(t.failed); } };
+  const keep = async (url: string) => { const n = 'stk.' + Date.now().toString(36); await savePhoto(n, url); use(n); };
+  const trap = (e: React.KeyboardEvent) => { if (e.key !== 'Tab') return; const f = [...ref.current!.querySelectorAll<HTMLElement>('button,input')], i = f.indexOf(document.activeElement as HTMLElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } };
+  const cell = (n: string) => <button type="button" key={n} aria-label={n.startsWith('stk.') ? t.mineT : n} onClick={() => use(n)}><Sticker name={n} /></button>;
+  return <div className="veil" onClick={e => { if (e.target === e.currentTarget) close(); }}><div className="picker" ref={ref} role="dialog" aria-modal="true" aria-label={t.pickT} tabIndex={-1} onKeyDown={trap}>
+    <header><h2>{cuts ? t.shapeT : t.pickT}</h2><button type="button" className="x" aria-label={t.close} onClick={close}>{icon('M5 5L19 19M19 5L5 19')}</button></header>
+    {cuts ? <><div className="shapes">{(['auto', 'circle', 'heart', 'plain'] as Shape[]).map(s => cuts[s] && <button type="button" key={s} onClick={() => keep(cuts[s]!)}><img src={cuts[s]!} alt="" /><span>{t.shapes[s]}</span></button>)}</div>{!cuts.auto && <p>{t.noBg}</p>}<button type="button" className="btn" onClick={() => setCuts(null)}>{t.cancel}</button></>
+      : <><label className="btn"><input id="ownsticker" type="file" accept="image/*" onChange={e => { load(e.target.files?.[0]); e.target.value = ''; }} />{t.upS}</label>
+        {mode === 'add' && two && <div className="side">{[false, true].map(r => <button type="button" key={String(r)} aria-pressed={right === r} onClick={() => setRight(r)}>{r ? t.rightP : t.leftP}</button>)}</div>}
+        {mine.length > 0 && <><h3>{t.mineT}</h3><div className="grid">{mine.map(cell)}</div></>}<h3>{t.readyT}</h3><div className="grid">{ALL_STICKERS.map(cell)}</div></>}
+  </div></div>;
+}
+
 function Menu({ go }: { go: (n: number) => void }) {
   const t = useT(), arrange = useUi(s => s.arrange), n = useUi(s => s.undo), sound = useUi(s => s.sound), pno = useUi(s => s.piano); const [sure, setSure] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector('button')?.focus({ preventScroll: true }); const f = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest('.menu,.ribbon')) ui.set({ menu: false }); }; addEventListener('pointerdown', f); return () => removeEventListener('pointerdown', f); }, []);
   const close = () => ui.set({ menu: false });
   return <div className="menu" ref={ref} role="group" aria-label={t.menu}>
     <button type="button" className="hot" onClick={() => actions.film()}>{t.play}</button>
-    <button type="button" onClick={() => { close(); ui.set({ arrange: !arrange }); }}>{arrange ? t.arrangeOn : t.arrange}</button>
+    <button type="button" onClick={() => { close(); ui.set({ arrange: !arrange, pick: null }); }}>{arrange ? t.arrangeOn : t.arrange}</button>
     <button type="button" disabled={!n} onClick={undo}>{t.undo}</button>
     <button type="button" onClick={() => { if (!sure) return setSure(true); reset(); setSure(false); close(); toast(T().wasReset, 5000); }}>{sure ? t.resetSure : t.reset}</button>
     <button type="button" onClick={() => actions.save('spread')}>{t.saveSpread}</button><button type="button" onClick={() => actions.save('board')}>{t.saveBoard}</button>

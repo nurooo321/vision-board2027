@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useRef, useState, type CSSP
 import { Sticker } from './art';
 import { MONTHS, UI, type Month } from './content';
 import { CAPS, photo } from './photos';
-import { change, saved, setText, toggle, ui, useSaved, useUi } from './store';
+import { change, editSticker, saved, setText, toggle, ui, useSaved, useUi } from './store';
 import { actions } from './actions';
 
 export const PW = 640, PH = 820, LAST = 33;
@@ -36,20 +36,25 @@ function Photo({ id, box, tape, over }: { id: string; box: Box; tape?: string; o
 }
 
 function Stick({ id, name, box, d = 0 }: { id: string; name: string; box: [number, number, number, number]; d?: number }) {
-  const pos = useSaved(s => s.pos[id]), arrange = useUi(s => s.arrange), still = useContext(Still); const ref = useRef<HTMLDivElement>(null);
-  const [x0, y0, size, r] = box, x = pos?.x ?? x0, y = pos?.y ?? y0;
+  const pos = useSaved(s => s.pos[id]), mine = useSaved(s => s.stk[id]), arrange = useUi(s => s.arrange), picked = useUi(s => s.pick === id), still = useContext(Still); const ref = useRef<HTMLDivElement>(null);
+  const [x0, y0, base, r0] = box, size = Math.round(base * (mine?.s ?? 1)), r = r0 + (mine?.r ?? 0), grow = (size - base) / 2, x = pos?.x ?? x0 - grow, y = pos?.y ?? y0 - grow;
   const put = (nx: number, ny: number) => change({ pos: { ...saved.get().pos, [id]: { x: Math.round(Math.max(-20, Math.min(PW - size + 20, nx))), y: Math.round(Math.max(-20, Math.min(PH - size + 20, ny))) } } });
   const live = arrange && !still;
-  return <div ref={ref} className={'stick' + (live ? ' live' : '')} data-hold={live || undefined} tabIndex={live ? 0 : undefined} role={live ? 'button' : undefined} aria-label={live ? name : undefined}
+  if (mine?.del) return null;
+  return <div ref={ref} className={'stick' + (live ? ' live' : '') + (live && picked ? ' picked' : '')} data-id={id} data-hold={live || undefined} data-tap tabIndex={live ? 0 : undefined} role={live ? 'button' : undefined} aria-label={live ? name : undefined} aria-pressed={live ? picked : undefined}
+    onFocus={live ? () => ui.set({ pick: id }) : undefined}
+    onClick={still ? undefined : e => { if (actions.moved(e) && !arrange) return; e.stopPropagation(); ui.set({ arrange: true, pick: id, menu: false }); }}
     style={{ left: x, top: y, width: size, height: size, ['--r' as any]: `${r}deg`, ['--d' as any]: `${d * 70}ms` }}
-    onKeyDown={live ? e => { const m: Record<string, [number, number]> = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }; if (m[e.key]) { e.preventDefault(); e.stopPropagation(); put(x + m[e.key][0], y + m[e.key][1]); } } : undefined}
+    onKeyDown={live ? e => { const m: Record<string, [number, number]> = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }; if (m[e.key]) { e.preventDefault(); e.stopPropagation(); put(x + m[e.key][0], y + m[e.key][1]); } if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); editSticker(id, { del: true }); ui.set({ pick: null }); } } : undefined}
     onPointerDown={live ? e => {
       const el = ref.current!, k = el.offsetParent!.getBoundingClientRect().width / PW, sx = e.clientX, sy = e.clientY; el.setPointerCapture(e.pointerId); el.classList.add('held'); let nx = x, ny = y;
       const mv = (m: PointerEvent) => { nx = x + (m.clientX - sx) / k; ny = y + (m.clientY - sy) / k; el.style.left = nx + 'px'; el.style.top = ny + 'px'; };
       const up = () => { el.classList.remove('held'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (nx !== x || ny !== y) put(nx, ny); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    } : undefined}><Sticker name={name} /></div>;
+    } : undefined}><Sticker name={mine?.n ?? name} /></div>;
 }
+/** Stickers someone added to this page themselves. */
+function Added({ n }: { n: number }) { const ids = useSaved(s => s.add[n]); return <>{ids?.map(id => <Stick key={id} id={id} name="heart" box={[240, 320, 150, 0]} />)}</>; }
 const Scrap = ({ box, kind, c }: { box: Box; kind: string; c: string }) => <div className={'scrap ' + kind} style={{ ...at(box), ['--c' as any]: c }} />;
 const Torn = ({ box, children, cls = '' }: { box: Box; children: ReactNode; cls?: string }) => <div className={'torn ' + cls} style={at(box)}><div>{children}</div></div>;
 
@@ -215,6 +220,6 @@ export function Content({ n }: { n: number }) {
 }
 export const Page = memo(function Page({ n }: { n: number }) {
   const still = useContext(Still), seen = useUi(s => !!s.seen[n]);
-  return <div className={'pg ' + (n === 0 || n === LAST ? 'hard' : n % 2 ? 'left' : 'right') + (seen || still ? ' seen' : '')}><Content n={n} />{!still && <i className="gloss" />}</div>;
+  return <div className={'pg ' + (n === 0 || n === LAST ? 'hard' : n % 2 ? 'left' : 'right') + (seen || still ? ' seen' : '')}><Content n={n} />{n > 0 && n < LAST && <Added n={n} />}{!still && <i className="gloss" />}</div>;
 });
 export const SLOTS = ['in.a', 'bd.mid', 'dr.a', ...MONTHS.flatMap(m => [m.key + '.a']), ...MONTHS.flatMap(m => [m.key + '.b', m.key + '.c']), 'in.b', 'in.c', 'bd.car', 'bd.car2', 'bd.tr', 'bd.tr2', 'bd.well', 'bd.well2', 'bd.cr', 'bd.cr2', 'bd.love', 'bd.love2', 'dr.b', 'dr.c', 'dr.d'];

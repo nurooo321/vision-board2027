@@ -1,7 +1,7 @@
 // Drawn stickers sit in a 100x100 box; photo cut-outs come from photos/cut.
 import React, { memo, useId } from 'react';
 import { CUT } from './photos';
-import { useSaved } from './store';
+import { useSaved, useUi } from './store';
 const h = React.createElement;
 type N = React.ReactNode;
 const P = (d: string, fill = 'none', o: object = {}) => h('path', { d, fill, ...o });
@@ -95,9 +95,12 @@ export function Nazar({ words }: { words: [string, string] }) {
 }
 
 export const Sticker = memo(function Sticker({ name }: { name: string }) {
-  const lang = useSaved(s => s.lang);
+  const lang = useSaved(s => s.lang), own = useUi(s => s.photos[name]);
+  if (name.startsWith('stk.')) return own ? <img className="cutout" src={own} alt="" draggable={false} /> : null;
   if (name === 'nazar') return <Nazar words={lang === 'tr' ? ['güzel şeyler', 'yolda'] : ['good things', 'are coming']} />;
   if (CUT[name]) return <img className="cutout" src={CUT[name]} alt="" draggable={false} />;
   const art = STICKERS[name]();
   return <svg viewBox="-9 -9 118 118" aria-hidden="true"><g className="die-shadow" transform="translate(2 4)">{art}</g><g className="die-edge">{art}</g>{art}</svg>;
 });
+
+export const ALL_STICKERS = ['nazar', ...Object.keys(CUT), ...Object.keys(STICKERS).filter(k => !CUT[k])];

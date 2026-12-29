@@ -11,9 +11,11 @@ function make<S extends object>(init: S) {
 }
 
 // ---- saved on this device ----
-export interface Saved { lang: Lang; checks: Record<string, boolean>; texts: Record<string, string>; pos: Record<string, { x: number; y: number }> }
+export interface Saved { lang: Lang; checks: Record<string, boolean>; texts: Record<string, string>; pos: Record<string, { x: number; y: number }>; stk: Record<string, StickerEdit>; add: Record<string, string[]> }
+/** What someone changed about one sticker: its picture, size, turn, or that it is gone. */
+export interface StickerEdit { n?: string; s?: number; r?: number; del?: boolean }
 const KEY = 'vision-journal-2027';
-const blank: Saved = { lang: 'tr', checks: {}, texts: {}, pos: {} };
+const blank: Saved = { lang: 'tr', checks: {}, texts: {}, pos: {}, stk: {}, add: {} };
 function load(): Saved { try { return { ...blank, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return blank; } }
 export const saved = make<Saved>(load());
 const past: Saved[] = [];
@@ -23,7 +25,7 @@ export function change(p: Partial<Saved>, undoable = true) {
   saved.set(p); write(); ui.set({ undo: past.length });
 }
 export function undo() { const last = past.pop(); if (last) { saved.set({ ...last, lang: saved.get().lang }); write(); } ui.set({ undo: past.length }); }
-export function reset() { change({ checks: {}, texts: {}, pos: {} }); }
+export function reset() { change({ checks: {}, texts: {}, pos: {}, stk: {}, add: {} }); }
 export const toggle = (id: string) => change({ checks: { ...saved.get().checks, [id]: !saved.get().checks[id] } });
 export function setText(id: string, v: string) {
   const texts = { ...saved.get().texts };
@@ -31,13 +33,20 @@ export function setText(id: string, v: string) {
   change({ texts });
 }
 
+export const editSticker = (id: string, p: StickerEdit) => change({ stk: { ...saved.get().stk, [id]: { ...saved.get().stk[id], ...p } } });
+export function addSticker(page: number, n: string) {
+  const id = 'add.' + Date.now().toString(36), s = saved.get(), had = s.add[page] || [];
+  change({ add: { ...s.add, [page]: [...had, id] }, stk: { ...s.stk, [id]: { n } }, pos: { ...s.pos, [id]: { x: 240 + had.length % 4 * 34, y: 320 + had.length % 4 * 34 } } });
+  ui.set({ pick: id });
+}
+
 // ---- this visit only ----
 export interface Ui {
-  page: number; settled: boolean; portrait: boolean; seen: Record<number, true>; letter: boolean; arrange: boolean;
+  page: number; settled: boolean; portrait: boolean; seen: Record<number, true>; letter: boolean; arrange: boolean; pick: string | null; picker: 'add' | 'swap' | null;
   photo: string | null; menu: boolean; film: 'off' | 'count' | 'play' | 'pause' | 'end'; vertical: boolean;
   sound: boolean; piano: boolean; undo: number; toast: string; photos: Record<string, string>;
 }
-export const ui = make<Ui>({ page: 0, settled: true, portrait: false, seen: {}, letter: false, arrange: false, photo: null, menu: false, film: 'off', vertical: false, sound: false, piano: false, undo: 0, toast: '', photos: {} });
+export const ui = make<Ui>({ page: 0, settled: true, portrait: false, seen: {}, letter: false, arrange: false, pick: null, picker: null, photo: null, menu: false, film: 'off', vertical: false, sound: false, piano: false, undo: 0, toast: '', photos: {} });
 
 export const useSaved = <T,>(f: (s: Saved) => T) => useSyncExternalStore(saved.sub, () => f(saved.get()));
 export const useUi = <T,>(f: (s: Ui) => T) => useSyncExternalStore(ui.sub, () => f(ui.get()));
