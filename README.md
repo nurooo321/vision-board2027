@@ -19,6 +19,7 @@ npm run site     # docs/ klasöründeki yayını günceller
 ## Kişiselleştirme
 
 - **Metinler:** Günlükte yazının üstüne dokun ya da `src/content.ts` dosyasını düzenle.
+- **Çıkartmalar:** Bir çıkartmaya dokun; değiştir, büyüt, döndür, sil ya da yenisini ekle. Kendi fotoğrafından da çıkartma yapabilirsin.
 - **Fotoğraflar:** Bir fotoğrafa dokunup "Kendi fotoğrafımı koy" de. Toplu eklemek için `public/assets.json` oluştur:
 
 ```json
@@ -42,6 +43,7 @@ Ok tuşları: sayfa çevir. Home / End: kapaklar. Ctrl+Z: geri al. Filmde Boşlu
 | `src/art.tsx` | Çizilmiş çıkartmalar ve nazar boncuğu |
 | `src/pages.tsx` | 16 çift sayfa ve kapaklar |
 | `src/App.tsx` | Kitap, sekmeler, film modu |
+| `src/cutout.ts` | Fotoğraftan çıkartma kesme |
 | `src/save.tsx`, `src/audio.ts`, `src/store.ts` | PNG, ses, kayıt |
 
 Yazı tipleri: Caveat ve Playfair Display (SIL Open Font License).
