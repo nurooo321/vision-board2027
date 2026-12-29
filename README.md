@@ -1,5 +1,7 @@
 # 2027 Vizyon Günlüğü
 
+**Siteyi aç:** https://nurooo321.github.io/vision-board2027/
+
 Sayfaları gerçek kâğıt gibi çevrilen, etkileşimli 2027 vizyon günlüğü. React, TypeScript, Vite ve [page-flip](https://github.com/Nodlik/StPageFlip) (react-pageflip'in motoru) ile yapıldı. Türkçe ve İngilizce.
 
 ## Başlatma
@@ -11,6 +13,7 @@ npm install
 npm run dev      # geliştirme: http://localhost:5173
 npm run build    # üretim: dist/index.html (tek dosya)
 npm run preview  # üretim sürümünü dener
+npm run site     # docs/ klasöründeki yayını günceller
 ```
 
 ## Kişiselleştirme

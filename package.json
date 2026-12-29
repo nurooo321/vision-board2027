@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "site": "npm run build && node -e \"require('fs').cpSync('dist/index.html','docs/index.html')\""
   },
   "keywords": [],
   "author": "",
